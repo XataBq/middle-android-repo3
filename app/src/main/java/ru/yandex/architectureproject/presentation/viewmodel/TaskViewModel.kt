@@ -3,12 +3,14 @@ package ru.yandex.architectureproject.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.yandex.architectureproject.domain.AddTaskUseCase
@@ -30,12 +32,48 @@ class TaskViewModel(
     private val _state = MutableStateFlow<TaskState>(TaskState.Loading)
     val state: StateFlow<TaskState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+    private val taskForDeletionJobMap = mutableMapOf<Int, Job>()
+
     init {
         reduce(TaskAction.LoadTasks)
     }
 
     fun reduce(action: TaskAction) {
-        // TODO: Здесь должна быть обработка действий
+        viewModelScope.launch {
+            when (action) {
+                TaskAction.LoadTasks -> {
+                    if (loadJob?.isActive == true) return@launch
+                    loadJob = coroutineContext.job
+                    loadTasks()
+                    return@launch
+                }
+
+                is TaskAction.AddTask -> addTaskUseCase(action.task)
+
+                is TaskAction.UpdateTaskStatus -> {
+                    val taskId = action.taskId
+                    taskForDeletionJobMap.remove(taskId)?.cancel()
+                    if (action.isDone) {
+                        val job = coroutineContext.job
+                        taskForDeletionJobMap[taskId] = job
+                        try {
+                            completeTaskUseCase(taskId)
+                        } finally {
+                            taskForDeletionJobMap.remove(taskId, job)
+                        }
+                    } else {
+                        incompleteTaskUseCase(taskId)
+                    }
+                }
+
+                is TaskAction.DeleteTask -> {
+                    taskForDeletionJobMap.remove(action.taskId)?.cancel()
+                    deleteTaskUseCase(action.taskId)
+                }
+            }
+            reduce(TaskAction.LoadTasks)
+        }
     }
 
     private suspend fun loadTasks() {
