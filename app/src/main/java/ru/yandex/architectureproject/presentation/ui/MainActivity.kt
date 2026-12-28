@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LazyColumn {
-                items(tasks) { task ->
+                items(tasks, key = { it.id }) { task ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -114,7 +114,8 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            task.text,
+                            text = task.text,
+                            modifier = Modifier.weight(1f),
                             style = if (task.isDone) TextStyle(textDecoration = TextDecoration.LineThrough) else TextStyle()
                         )
                         Row {
